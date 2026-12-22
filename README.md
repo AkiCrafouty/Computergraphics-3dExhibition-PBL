@@ -1,57 +1,135 @@
-# 迷你三维展厅 · 一器一世界
+# MiniGallery — 迷你三维展厅 · 一器一世界
 
-计算机图形学 PBL 课程项目仓库。围绕「一器一世界」主题构建可漫游的三维展厅，核心几何变换、视景体裁剪、光栅化、阴影图与 CPU 光线追踪均由 CPU 自行实现，窗口与像素输出使用 Win32 GDI（DIB 缓冲）与一键 MinGW 编译脚本，并支持资源缺失时的自动兜底。程序已实现并编译通过，离屏光栅化与 CPU 光追均已验证；三个对照实验留到后续阶段开展。
+一个**完全在 CPU 上自行实现三维渲染管线**的课程项目。  
+三件展品（青瓷瓶 · 陶壶 · 铜香炉）陈列在 B 样条自由曲面展台上，置于带纹理的接影墙前；棋盘格地面、可移动挡光板与可调点光源共同构成完整的实时光照 + 阴影 + 同相机 CPU 光追路径。
 
-## 核心功能
+**无任何第三方图形库**：窗口/像素输出仅使用 MinGW + Win32 GDI。  
+三维变换、视景体裁剪、背面剔除、扫描线光栅化、Z-buffer、Blinn-Phong 光照、阴影图 + PCF、纹理映射、射线—三角形求交与 BVH 光追，全部由本项目手写实现。
 
-- 自编 CPU 三维管线：模型/视点/投影矩阵变换、齐次空间 Sutherland-Hodgman 六面视体裁剪、视口变换、背面剔除、重心坐标扫描线光栅化、Z-buffer 深度消隐与透视校正插值。
-- 多模式着色与阴影：支持 Flat / Gouraud / Phong 着色切换、PPM/BMP 纹理解码与程序化兜底纹理 + 双线性采样，以及 1024² ShadowMap + 3×3 PCF 深度比较与光源深度图预览。
-- B 样条漫游与二维导航：沿三次 B 样条路线参观并支持暂停、回退与重置，右侧导航面板绘制路线线段、停靠点圆标记、可行走区域填充及二维平移缩放与裁剪。
-- 同相机状态 CPU 光追：沿用当前相机与场景状态进行主射线求交（Möller–Trumbore + BVH 加速），支持直接光与一次漫反射回弹（固定随机种子 seed = 20251217），并支持统一日志输出。
+---
+
+## 核心特性
+
+- 自写 4×4 矩阵、视点矩阵、透视投影，右手系约定
+- Sutherland–Hodgman 六面视体裁剪 + 背面剔除
+- 重心坐标光栅化 + Z-buffer + 透视校正纹理插值
+-  **Flat / Gouraud / Phong** 三种着色方式实时切换
+- 光源视角阴影图（1024²）+ 3×3 PCF
+-  Blinn-Phong 局部光照（高光、距离衰减）
+-  **同相机 CPU 光追**：Möller–Trumbore 求交 + BVH 加速 + 一次漫反射回弹
+-  三次 B 样条自由曲面展台（5×4 控制网）
+- 三次 B 样条参观路线 S → ① → ② → ③ → A
+- 右侧 800×600 主视图 + 300×600 UI/HUD + 二维导航地图（线段/圆/区域填充/平移缩放/面板裁剪）
+- OBJ 模型加载，缺失时程序化几何自动兜底
+- 统一日志输出（`obj / screen / cameraDepth / texSample / lightDepth / shadowDepth / bias / judgement`）
+
+---
 
 ## 目录结构与四人分工
 
-```text
-
-├── build.bat                         # MinGW + GDI 一键编译脚本
-├── assets/                           # 资源（可缺失，自动兜底）
-│   ├── vase.obj / pot.obj / censer.obj
-│   └── wall.ppm / floor.ppm / stone.ppm
-├── build/MiniGallery.exe             # 编译产物
-├── tools/gen_assets.py               # 资源辅助脚本
-└── src/
-    ├── math3d.h                      # Vec2/3/4, Mat4, 视点/透视矩阵, 三次 B 样条 
-    ├── geometry.{h,cpp}              # OBJ 解析与场景装配；旋转体/圆管/圆环建模，5×4 控制网 B 样条展台 (24×16) 
-    ├── clip.{h,cpp}                  # 齐次空间 Sutherland-Hodgman 六面视体裁剪 + 视口变换 
-    ├── raster.{h,cpp}                # 重心坐标扫描线光栅化, Z-buffer, 透视校正插值, 背面剔除, 阴影图光栅 
-    ├── texture.{h,cpp}               # PPM/BMP 解码 + 程序化兜底纹理 + 双线性采样 
-    ├── canvas.{h,cpp}                # Win32 DIB 像素缓冲, 键盘鼠标滚轮, 文本叠加 
-    ├── navmap.{h,cpp}                # 线段/B 样条路线/圆停靠点/区域填充可行走区, 二维平移缩放面板裁剪 
-    ├── lighting.{h,cpp}              # Blinn-Phong 局部光照, 1024² ShadowMap + 3×3 PCF 深度比较 
-    ├── renderer.{h,cpp}              # 阴影 Pass → 彩色 Pass, Flat/Gouraud/Phong 切换, 统一日志 PixelLog 
-    ├── scene.{h,cpp}                 # SceneState (相机/光源/挡光板/seed=20251217), 场景部件与 3 次 B 样条路线 
-    ├── raytrace.{h,cpp}              # 射线-三角形求交 (Möller–Trumbore), BVH 加速, 直接光 + 一次漫反射回弹 
-    └── main.cpp                      # 窗口循环, 键鼠/命令行交互, HUD 绘制, 离屏出图, 日志与回放 
 
 
 ```
+src/
+├── Common.h               # 共享接口：数学、Mesh/Vertex、Framebuffer、Texture、
+│                          #        光照/阴影、Renderer/Scene/NavMap/RayTraceScene/Canvas/App 类声明
+│
+├── GeometryClip.cpp       # 几何与裁剪管线
+│                          #   - 三次 B 样条求值
+│                          #   - 旋转体 / 圆环弧 / 圆管 / 三件展品
+│                          #   - B 样条展台（5×4 控制网，外廓 3.0×1.3，面高 0.9）
+│                          #   - 视体裁剪（Sutherland–Hodgman 六面）
+│                          #   - 背面剔除判定 & 屏幕坐标变换
+│
+├── RasterTexture.cpp      # 光栅化管线
+│                          #   - 扫描线 / 重心坐标光栅化
+│                          #   - Z-buffer 深度测试 & 透视校正插值
+│                          #   - Flat / Gouraud / Phong 着色分流
+│                          #   - PPM/BMP 加载、程序化棋盘格/墙面/石材纹理
+│
+├── LightingShadowRT.cpp   # 光照、阴影与 CPU 光追
+│                          #   - Blinn-Phong 局部光照 & 高光
+│                          #   - 光源视角阴影图投影 & 3×3 PCF
+│                          #   - 深度图可视化
+│                          #   - Möller–Trumbore 射线—三角形求交
+│                          #   - BVH 加速 & 一次漫反射回弹
+│
+└── SceneNavApp.cpp        # 场景与应用层
+                           #   - OBJ 文件解析（v / vt / vn / f，负索引）
+                           #   - 场景装配（展品/展台/接影墙/地面/挡光板）
+                           #   - 参观路线 B 样条 & 停靠点
+                           #   - 二维导航地图绘制（线段/圆/区域填充/平移缩放）
+                           #   - Win32 + GDI 窗口、键鼠输入、UTF-8 中文标题
+                           #   - HUD 状态条 / 日志输出 / 离屏出图 / main 入口
+```
 
-## 快捷键
+---
 
-- ← / →：沿三次 B 样条参观路线移动
-- Space：暂停 / 继续漫游
-- R：回到起点 S
-- M：开关二维导航地图（可行走区 8×6m / 路线 / 停靠点 S①②③A）
-- F：循环切换 Flat → Gouraud → Phong 着色
-- D：切换彩色画面 ↔ 光源深度图预览
-- 1 / 2：选择移动目标：光源 / 挡光板
-- WASD + Q/E：移动选中的光源或挡光板
-- , / .：调光源强度（0.05 ~ 3.0）
-- [ / ]：调阴影 bias（0.0002 ~ 0.02）
-- P：同相机参数生成 CPU 光追 320×240 图
-- O：一次漫反射间接光 开 / 关（seed 固定 20251217）
-- B：触发统一日志打印
-- H：开关帮助文字
-- 鼠标左键拖动：主视角环视；在地图面板里平移
-- 鼠标滚轮：主窗口调 FOV；在地图面板里缩放
-- Esc：退出
+## 构建与运行
+
+### 环境要求
+- Windows 10/11，MinGW-w64（含 `g++`）
+
+### 编译
+```powershell
+.\build.bat
+# 输出：build\MiniGallery.exe
+```
+
+### 交互模式（窗口）
+```powershell
+.\build\MiniGallery.exe
+```
+
+### 快捷键
+
+| 键 | 功能 |
+|---|---|
+| ← / → | 沿 B 样条参观路线前后移动 |
+| Space | 暂停 / 继续自动漫游 |
+| R | 回到起点 S |
+| M | 开关右侧二维导航地图 |
+| F | 循环切换 Flat / Gouraud / Phong 着色 |
+| D | 切换光源深度图预览 |
+| P | 同相机参数生成 CPU 光追图（320×240） |
+| O | 一次间接光开关（光追路径） |
+| 1 / 2 | 选择移动对象：点光源 / 挡光板 |
+| WASD + QE | 移动所选对象 |
+| , / . | 调整点光源强度 |
+| \[ / \] | 调整阴影偏置 bias |
+| B | 打印 7 个核心物体的统一日志 |
+| H | 开关底部帮助条 |
+| Esc | 退出 |
+
+鼠标：左键拖动主视图环视（或地图面板平移），滚轮改变 FOV（或地图缩放）。
+
+### 离屏出图（无窗口，自动出 BMP）
+```powershell
+# Phong 渲染 + 7 条统一日志
+.\build\MiniGallery.exe --shot build\phong.bmp --shading 2 --route 1.0 --logs
+
+# 光源深度图预览
+.\build\MiniGallery.exe --shot build\depth.bmp --depth
+
+# CPU 光追，路线参数 t=0.62
+.\build\MiniGallery.exe --shot build\ray.bmp --ray --route 0.62
+```
+
+---
+
+## 技术要点速记
+
+| 约定 | 值 |
+|---|---|
+| 相机初始 | `eye=(0.5, 1.55, -1.05)`, `look=(1.2, 1.2, -3.0)`, `fov=60°`, `aspect=4:3`, `near=0.8`, `far=30` |
+| 点光源 | 默认 `(0, 2.4, -1.2)`，强度可调 |
+| 挡光板 | 1.0 × 0.9，`z=-2.0`，x 可调 |
+| 阴影图 | 光源视角 `fov=95°`, `near=0.5`, `far=10`，1024²，默认 bias=0.0022 |
+| 视体裁剪 | Sutherland–Hodgman 六面裁剪，输入 3 顶点最多输出 7 顶点 |
+| 背面剔除 | 屏幕空间 area ≥ 0 视为背面 |
+| Z-buffer | z ∈ [0, 1]，小者更近 |
+| 光追 BVH | nth_element 中位数切分，叶节点 ≤ 6 三角形 |
+| 光追采样 | 2×2 分层（spp=4），随机种子 20251217 |
+| OUP / 输出编码 | 控制台 UTF-8；窗口中文标题走 `u82w()` 运行时转码，避免 MinGW 宽字符字面量编码问题 |
+
+-
