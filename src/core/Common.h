@@ -383,15 +383,31 @@ struct RenderParams {
     bool enableShadow = true;
 };
 
-// 统一日志字段（邱诗雨）
 struct PixelLog {
     std::string obj;
-    int screenX = 0, screenY = 0;
-    float cameraDepth = 0;
-    float texU = 0, texV = 0;
-    float lightDepth = 0;
-    float shadowDepth = 0;
-    float bias = 0;
+
+    int screenX = 0;
+    int screenY = 0;
+
+    // 相机空间正深度
+    float cameraDepth = 0.0f;
+
+    // 纹理 UV
+    float texU = 0.0f;
+    float texV = 0.0f;
+
+    // 实际纹理颜色
+    uint32_t texSampleRGB = 0x00FFFFFF;
+
+    // 世界空间光源距离
+    float lightDistance = -1.0f;
+
+    // 阴影投影深度
+    float lightDepth = -1.0f;
+    float shadowDepth = -1.0f;
+
+    float bias = 0.0f;
+
     bool shadowed = false;
     bool occluded = false;
 };
