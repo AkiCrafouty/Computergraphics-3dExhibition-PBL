@@ -798,13 +798,25 @@ void App::saveSceneState() {
 
 // 统一日志：7 个核心物体各打印一行
 void App::logSamples() {
-    const char* names[7] = {"wall", "floor", "pedestal", "vase", "pot", "censer", "blocker"};
+    const char* names[7] = {
+        "wall", "floor", "pedestal", "vase",
+        "pot", "censer", "blocker"
+    };
+
     for (const char* n : names) {
         int id = scene.findObject(n);
         if (id < 0) continue;
+
         PixelLog log;
-        if (renderer.sampleLog(id, log)){
+
+        if (renderer.sampleLog(id, log)) {
             Renderer::printLog(log);
+
+            // 同时写入 logs 目录下的 CSV 文件
+            writeLogFile(log);
+        }
+    }
+}
 
 // 补充
 // ============================================================
