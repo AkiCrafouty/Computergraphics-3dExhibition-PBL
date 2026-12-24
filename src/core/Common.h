@@ -723,6 +723,22 @@ struct App {
     void drawHud();
     void handleMouse();
     void handleInput(float dt);
+
+// ============================================================
+// 邱诗雨补充：`App` 的成员函数声明
+// ============================================================
+    // 把一次采样结果追加写入 logs 目录下的 CSV 日志文件。
+    void writeLogFile(const PixelLog& log);
+
+    // 把当前相机、光源、挡光板、渲染参数保存到文本文件。
+    void saveSceneState();
+
+    // 保存当前实验编号，供日志文件记录。
+    int expMode = 0;
+
+//补充结束
+// ============================================================
+
 };
 
 int runShot(const std::string& path, bool ray, bool depth, int shading, float blockerX, bool indirect,
