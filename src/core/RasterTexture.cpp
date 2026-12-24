@@ -98,26 +98,30 @@ void triangle(Framebuffer& fb, const ScreenVertex& a, const ScreenVertex& b, con
             // 判断是否通过深度测试
             bool depthPassed = z < fb.depth[idx] - 1e-7f;
 
-            // 如果当前像素是用户指定的目标像素，就记录调试信息
-           // 记录指定像素的光栅化信息
+            
+            // 记录目标像素，只保留当前物体最靠近相机的三角形片元
             if (debug && x == debug->targetX && y == debug->targetY) {
-                debug->x = x;
-                debug->y = y;
+                // 第一次命中，或者当前片元比之前记录的片元更近
+                if (!debug->covered || z < debug->depth - 1e-7f) {
+                    debug->x = x;
+                    debug->y = y;
             
-                debug->w0 = w0;
-                debug->w1 = w1;
-                debug->w2 = w2;
+                    debug->w0 = w0;
+                    debug->w1 = w1;
+                    debug->w2 = w2;
             
-                debug->depth = z;
-                debug->u = uv.x;
-                debug->v = uv.y;
+                    debug->depth = z;
+                    debug->u = uv.x;
+                    debug->v = uv.y;
             
-                debug->covered = true;
-                debug->depthPassed = depthPassed;
+                    debug->covered = true;
+                    debug->depthPassed = depthPassed;
             
-                debug->world = a.world * pw0 + b.world * pw1 + c.world * pw2;
-                debug->hasWorld = true;
+                    debug->world = a.world * pw0 + b.world * pw1 + c.world * pw2;
+                    debug->hasWorld = true;
+                }
             }
+
 
             // 未通过深度测试的片元不参与后续着色
             if (!depthPassed) continue;
