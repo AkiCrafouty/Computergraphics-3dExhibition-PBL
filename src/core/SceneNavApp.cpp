@@ -818,14 +818,6 @@ void App::logSamples() {
     }
 }
 
-// 补充
-// ============================================================
-            // 同时写入 logs 目录下的 CSV 文件。
-            writeLogFile(log);
-// ============================================================
-    }
-}
-
 void App::drawHud() {
     const auto& st = scene.state;
     const wchar_t* modeName = st.shadingMode == 0 ? L"Flat" : (st.shadingMode == 1 ? L"Gouraud" : L"Phong");
