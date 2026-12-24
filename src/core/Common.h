@@ -275,8 +275,11 @@ struct RasterDebugInfo {
     float u = 0.0f;
     float v = 0.0f;
 
+    Vec3 world;
+
     bool covered = false;
     bool depthPassed = false;
+    bool hasWorld = false;
 };
 
 extern RasterStats g_rasterStats;
@@ -463,6 +466,7 @@ private:
     float shadowAt(const Vec3& world) const;                                     // 陈丽雅
 
     const std::vector<RenderObject>* sceneObjects = nullptr;
+    std::vector<RasterDebugInfo> rasterDebugByObject;
     const std::vector<Texture>* sceneTextures = nullptr;
     const Material* currentMaterial = nullptr;
     Vec3 eyeForShading;
