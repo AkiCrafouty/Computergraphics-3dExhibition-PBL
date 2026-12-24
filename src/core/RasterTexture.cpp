@@ -25,6 +25,27 @@ inline float edge(float ax, float ay, float bx, float by, float px, float py) {
     return (ax - px) * (by - py) - (ay - py) * (bx - px);
 }
 
+// 光栅化调试信息
+struct RasterDebugInfo {
+    int x = 0;
+    int y = 0;
+
+    // 重心坐标
+    float w0 = 0.0f;
+    float w1 = 0.0f;
+    float w2 = 0.0f;
+
+    // 插值后的深度
+    float depth = 0.0f;
+
+    // 透视校正后的纹理坐标
+    float u = 0.0f;
+    float v = 0.0f;
+
+    // 是否通过深度测试
+    bool depthPassed = false;
+};
+
 // 彩色 + 深度；屏幕 y 向下时 area<0 为正面，area>=0 被背面剔除
 void triangle(Framebuffer& fb, const ScreenVertex& a, const ScreenVertex& b, const ScreenVertex& c,
               FragmentFn fn, void* user, bool cullBackface, int clipX0, int clipY0, int clipX1, int clipY1) {
