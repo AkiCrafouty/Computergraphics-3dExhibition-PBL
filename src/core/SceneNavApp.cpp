@@ -754,7 +754,7 @@ void App::writeLogFile(const PixelLog& log) {
         // 第一次创建文件时写入 CSV 表头。
         if (out.is_open()) {
             out << "exp,obj,screenX,screenY,cameraDepth,texU,texV,"
-                   "lightDepth,shadowDepth,bias,judgement\n";
+                   "texSampleRGB,lightDistance,lightDepth,shadowDepth,bias,judgement\n";
         }
     }
 
@@ -773,6 +773,8 @@ void App::writeLogFile(const PixelLog& log) {
         << log.cameraDepth << ","
         << log.texU << ","
         << log.texV << ","
+        << log.texSampleRGB << ","
+        << log.lightDistance << ","
         << log.lightDepth << ","
         << log.shadowDepth << ","
         << log.bias << ","
