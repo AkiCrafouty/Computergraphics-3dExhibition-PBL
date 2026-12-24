@@ -25,69 +25,106 @@ inline float edge(float ax, float ay, float bx, float by, float px, float py) {
     return (ax - px) * (by - py) - (ay - py) * (bx - px);
 }
 
-// 光栅化调试信息
-struct RasterDebugInfo {
-    int x = 0;
-    int y = 0;
-
-    // 重心坐标
-    float w0 = 0.0f;
-    float w1 = 0.0f;
-    float w2 = 0.0f;
-
-    // 插值后的深度
-    float depth = 0.0f;
-
-    // 透视校正后的纹理坐标
-    float u = 0.0f;
-    float v = 0.0f;
-
-    // 是否通过深度测试
-    bool depthPassed = false;
-};
-
 // 彩色 + 深度；屏幕 y 向下时 area<0 为正面，area>=0 被背面剔除
 void triangle(Framebuffer& fb, const ScreenVertex& a, const ScreenVertex& b, const ScreenVertex& c,
-              FragmentFn fn, void* user, bool cullBackface, int clipX0, int clipY0, int clipX1, int clipY1) {
+              FragmentFn fn, void* user, bool cullBackface, int clipX0, int clipY0, int clipX1,
+              int clipY1, RasterDebugInfo* debug) {
     g_rasterStats.tris++;
+
     float area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+
     if (std::fabs(area) < 1e-9f) return;
+
     if (cullBackface && area >= 0.0f) {
         g_rasterStats.culled++;
         return;
     }
+
     g_rasterStats.rasterized++;
+
     float invArea = 1.0f / area;
+
     int minX = std::max(clipX0, (int)std::floor(std::min({a.x, b.x, c.x})));
     int maxX = std::min(clipX1, (int)std::ceil(std::max({a.x, b.x, c.x})));
     int minY = std::max(clipY0, (int)std::floor(std::min({a.y, b.y, c.y})));
     int maxY = std::min(clipY1, (int)std::ceil(std::max({a.y, b.y, c.y})));
+
     if (minX > maxX || minY > maxY) return;
+
     bool neg = area < 0.0f;
+
     for (int y = minY; y <= maxY; ++y) {
         float py = y + 0.5f;
+
         for (int x = minX; x <= maxX; ++x) {
             float px = x + 0.5f;
+
             float e0 = edge(b.x, b.y, c.x, c.y, px, py);
             float e1 = edge(c.x, c.y, a.x, a.y, px, py);
             float e2 = edge(a.x, a.y, b.x, b.y, px, py);
-            if (neg ? (e0 > 0 || e1 > 0 || e2 > 0) : (e0 < 0 || e1 < 0 || e2 < 0)) continue;
-            float w0 = e0 * invArea, w1 = e1 * invArea, w2 = e2 * invArea;
+
+            if (neg ? (e0 > 0 || e1 > 0 || e2 > 0)
+                    : (e0 < 0 || e1 < 0 || e2 < 0)) {
+                continue;
+            }
+
+            // 屏幕空间重心坐标
+            float w0 = e0 * invArea;
+            float w1 = e1 * invArea;
+            float w2 = e2 * invArea;
+
+            // 插值得到深度
             float z = w0 * a.z + w1 * b.z + w2 * c.z;
+
             if (z < 0.0f || z > 1.0f) continue;
+
             size_t idx = (size_t)y * fb.width + x;
-            if (z >= fb.depth[idx] - 1e-7f) continue;  // 深度测试
+
+            // 透视校正插值所需的权重
             float iw = w0 * a.invW + w1 * b.invW + w2 * c.invW;
+
             if (iw <= 1e-9f) continue;
-            // 透视校正：按 1/w 加权后再归一
-            float pw0 = w0 * a.invW / iw, pw1 = w1 * b.invW / iw, pw2 = w2 * c.invW / iw;
+
+            float pw0 = w0 * a.invW / iw;
+            float pw1 = w1 * b.invW / iw;
+            float pw2 = w2 * c.invW / iw;
+
+            // 透视校正后的纹理坐标
+            Vec2 uv(
+                a.uv.x * pw0 + b.uv.x * pw1 + c.uv.x * pw2,
+                a.uv.y * pw0 + b.uv.y * pw1 + c.uv.y * pw2
+            );
+
+            // 判断是否通过深度测试
+            bool depthPassed = z < fb.depth[idx] - 1e-7f;
+
+            // 如果当前像素是用户指定的目标像素，就记录调试信息
+            if (debug && x == debug->targetX && y == debug->targetY) {
+                debug->x = x;
+                debug->y = y;
+
+                debug->w0 = w0;
+                debug->w1 = w1;
+                debug->w2 = w2;
+
+                debug->depth = z;
+                debug->u = uv.x;
+                debug->v = uv.y;
+
+                debug->covered = true;
+                debug->depthPassed = depthPassed;
+            }
+
+            // 未通过深度测试的片元不参与后续着色
+            if (!depthPassed) continue;
+
             Vec3 world = a.world * pw0 + b.world * pw1 + c.world * pw2;
             Vec3 nrm = a.normal * pw0 + b.normal * pw1 + c.normal * pw2;
-            Vec2 uv(a.uv.x * pw0 + b.uv.x * pw1 + c.uv.x * pw2,
-                    a.uv.y * pw0 + b.uv.y * pw1 + c.uv.y * pw2);
             Vec3 lit = a.color * pw0 + b.color * pw1 + c.color * pw2;
+
             fb.color[idx] = fn(user, world, nrm, uv, lit);
             fb.depth[idx] = z;
+
             g_rasterStats.fragments++;
         }
     }
