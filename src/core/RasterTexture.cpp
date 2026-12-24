@@ -115,10 +115,8 @@ void triangle(Framebuffer& fb, const ScreenVertex& a, const ScreenVertex& b, con
                 debug->covered = true;
                 debug->depthPassed = depthPassed;
             
-                if (depthPassed) {
-                    debug->world = a.world * pw0 + b.world * pw1 + c.world * pw2;
-                    debug->hasWorld = true;
-                }
+                debug->world = a.world * pw0 + b.world * pw1 + c.world * pw2;
+                debug->hasWorld = true;
             }
 
             // 未通过深度测试的片元不参与后续着色
