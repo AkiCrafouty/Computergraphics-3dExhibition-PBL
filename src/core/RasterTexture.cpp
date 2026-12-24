@@ -99,20 +99,26 @@ void triangle(Framebuffer& fb, const ScreenVertex& a, const ScreenVertex& b, con
             bool depthPassed = z < fb.depth[idx] - 1e-7f;
 
             // 如果当前像素是用户指定的目标像素，就记录调试信息
+           // 记录指定像素的光栅化信息
             if (debug && x == debug->targetX && y == debug->targetY) {
                 debug->x = x;
                 debug->y = y;
-
+            
                 debug->w0 = w0;
                 debug->w1 = w1;
                 debug->w2 = w2;
-
+            
                 debug->depth = z;
                 debug->u = uv.x;
                 debug->v = uv.y;
-
+            
                 debug->covered = true;
                 debug->depthPassed = depthPassed;
+            
+                if (depthPassed) {
+                    debug->world = a.world * pw0 + b.world * pw1 + c.world * pw2;
+                    debug->hasWorld = true;
+                }
             }
 
             // 未通过深度测试的片元不参与后续着色
@@ -366,63 +372,148 @@ void Renderer::render() {
 }
 
 void Renderer::renderColorPass() {
-    // 深灰蓝渐变背景
+    // 绘制背景
     for (int y = 0; y < fb.height; ++y) {
-        float t = (float)y / (fb.height - 1);
-        uint32_t c = rgb((int)lerpf(26, 54, t), (int)lerpf(30, 60, t), (int)lerpf(40, 70, t));
-        for (int x = 0; x < fb.width; ++x) fb.color[(size_t)y * fb.width + x] = c;
+        float t = (fb.height > 1) ? (float)y / (fb.height - 1) : 0.0f;
+        uint32_t c = rgb(
+            (int)lerpf(26, 54, t),
+            (int)lerpf(30, 60, t),
+            (int)lerpf(40, 70, t)
+        );
+
+        for (int x = 0; x < fb.width; ++x) {
+            fb.color[(size_t)y * fb.width + x] = c;
+        }
     }
+
     std::fill(fb.depth.begin(), fb.depth.end(), 1.0f);
     g_rasterStats = RasterStats();
+
     if (!sceneObjects) return;
+
     Mat4 vp = camera.viewProj;
     const Vec3 eye = camera.eye;
     const int mode = params.shadingMode;
 
-    for (const auto& obj : *sceneObjects) {
+    // 为每个物体准备独立的像素调试数据
+    rasterDebugByObject.assign(sceneObjects->size(), RasterDebugInfo());
+
+    // 使用带索引的循环，保证调试数据与场景物体索引对应
+    for (size_t objIndex = 0; objIndex < sceneObjects->size(); ++objIndex) {
+        const auto& obj = (*sceneObjects)[objIndex];
+
         if (!obj.visible || !obj.mesh) continue;
+
         const Mesh& m = *obj.mesh;
         if (m.vertices.empty()) continue;
-        std::vector<Vec3> wp(m.vertices.size()), wn(m.vertices.size());
+
+        // 以物体包围盒中心作为目标采样点
+        Vec3 centerLocal = (m.bbMin + m.bbMax) * 0.5f;
+        Vec3 centerWorld = obj.model.point(centerLocal);
+
+        float sx = 0.0f;
+        float sy = 0.0f;
+        float centerDepth = 0.0f;
+
+        RasterDebugInfo* debug = nullptr;
+
+        if (projectPoint(centerWorld, sx, sy, centerDepth)) {
+            int targetX = (int)sx;
+            int targetY = (int)sy;
+
+            if (targetX >= 0 && targetY >= 0 &&
+                targetX < fb.width && targetY < fb.height) {
+
+                rasterDebugByObject[objIndex].targetX = targetX;
+                rasterDebugByObject[objIndex].targetY = targetY;
+
+                debug = &rasterDebugByObject[objIndex];
+            }
+        }
+
+        std::vector<Vec3> wp(m.vertices.size());
+        std::vector<Vec3> wn(m.vertices.size());
+
         for (size_t i = 0; i < m.vertices.size(); ++i) {
             wp[i] = obj.model.point(m.vertices[i].p);
             wn[i] = normalize(obj.model.dir(m.vertices[i].n));
         }
+
         currentMaterial = &obj.material;
+
         for (size_t t = 0; t + 2 < m.indices.size(); t += 3) {
-            uint32_t ia = m.indices[t], ib = m.indices[t + 1], ic = m.indices[t + 2];
+            uint32_t ia = m.indices[t];
+            uint32_t ib = m.indices[t + 1];
+            uint32_t ic = m.indices[t + 2];
+
             ClipVertex in[3];
             Vec3 flatColor(1, 1, 1);
-            if (mode == 0) {  // Flat：每面一次光照
+
+            if (mode == 0) {
                 Vec3 fn = cross(wp[ib] - wp[ia], wp[ic] - wp[ia]);
+
                 if (length(fn) < 1e-9f) continue;
+
                 fn = normalize(fn);
-                Vec3 center = (wp[ia] + wp[ib] + wp[ic]) / 3.0f;
-                flatColor = shadePoint(light, obj.material, center, fn, eye, Vec3(1, 1, 1), shadowAt(center));
+
+                Vec3 faceCenter = (wp[ia] + wp[ib] + wp[ic]) / 3.0f;
+
+                flatColor = shadePoint(
+                    light, obj.material, faceCenter, fn,
+                    eye, Vec3(1, 1, 1), shadowAt(faceCenter)
+                );
             }
+
             for (int k = 0; k < 3; ++k) {
                 uint32_t idx = m.indices[t + k];
+
                 in[k].clip = vp.mul(Vec4(wp[idx], 1.0f));
                 in[k].world = wp[idx];
                 in[k].normal = wn[idx];
                 in[k].uv = m.vertices[idx].uv;
-                if (mode == 0)
+
+                if (mode == 0) {
                     in[k].color = flatColor;
-                else if (mode == 1)  // Gouraud：顶点光照后插值
-                    in[k].color = shadePoint(light, obj.material, wp[idx], wn[idx], eye, Vec3(1, 1, 1),
-                                             shadowAt(wp[idx]));
-                else
+                } else if (mode == 1) {
+                    in[k].color = shadePoint(
+                        light, obj.material, wp[idx], wn[idx],
+                        eye, Vec3(1, 1, 1), shadowAt(wp[idx])
+                    );
+                } else {
                     in[k].color = Vec3(1, 1, 1);
+                }
             }
-            // 徐晓婕：视体裁剪 → 屏幕映射 → 光栅化
+
+            // 视景体裁剪
             ClipVertex poly[7];
             int n = clipTriangle(in, poly);
+
             if (n < 3) continue;
+
+            // 转换到屏幕空间
             ScreenVertex sv[7];
-            for (int k = 0; k < n; ++k) sv[k] = toScreen(poly[k], 0, 0, fb.width, fb.height);
-            for (int k = 1; k + 1 < n; ++k)
-                raster::triangle(fb, sv[0], sv[k], sv[k + 1], &Renderer::fragmentShader, this, true, 0, 0,
-                                 fb.width - 1, fb.height - 1);
+
+            for (int k = 0; k < n; ++k) {
+                sv[k] = toScreen(poly[k], 0, 0, fb.width, fb.height);
+            }
+
+            // 裁剪后形成的三角形逐个光栅化
+            for (int k = 1; k + 1 < n; ++k) {
+                raster::triangle(
+                    fb,
+                    sv[0],
+                    sv[k],
+                    sv[k + 1],
+                    &Renderer::fragmentShader,
+                    this,
+                    true,
+                    0,
+                    0,
+                    fb.width - 1,
+                    fb.height - 1,
+                    debug
+                );
+            }
         }
     }
 }
