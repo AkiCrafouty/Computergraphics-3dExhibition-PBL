@@ -237,7 +237,7 @@ int clipTriangle(const ClipVertex in[3], ClipVertex out[7]);  // 6 面裁剪，�
 ScreenVertex toScreen(const ClipVertex& v, int vx, int vy, int vw, int vh);
 
 // ============================================================================
-// 四、光栅化（吕和谐）—— 扫描线 + Z-buffer + 透视校正
+// 四、光栅化（吕和谐）—— 三角形边函数填充 + Z-buffer + 透视校正
 // ============================================================================
 struct Framebuffer {
     int width = 0, height = 0;
@@ -258,6 +258,27 @@ struct Framebuffer {
 struct RasterStats {
     long long tris = 0, culled = 0, rasterized = 0, fragments = 0;
 };
+
+// 光栅化像素调试信息：用于记录指定屏幕像素的光栅化过程
+struct RasterDebugInfo {
+    int targetX = -1;
+    int targetY = -1;
+
+    int x = -1;
+    int y = -1;
+
+    float w0 = 0.0f;
+    float w1 = 0.0f;
+    float w2 = 0.0f;
+
+    float depth = 0.0f;
+    float u = 0.0f;
+    float v = 0.0f;
+
+    bool covered = false;
+    bool depthPassed = false;
+};
+
 extern RasterStats g_rasterStats;
 
 typedef uint32_t (*FragmentFn)(void* user, const Vec3& world, const Vec3& normal, const Vec2& uv,
@@ -265,7 +286,9 @@ typedef uint32_t (*FragmentFn)(void* user, const Vec3& world, const Vec3& normal
 
 namespace raster {
 void triangle(Framebuffer& fb, const ScreenVertex& a, const ScreenVertex& b, const ScreenVertex& c,
-              FragmentFn fn, void* user, bool cullBackface, int clipX0, int clipY0, int clipX1, int clipY1);
+              FragmentFn fn, void* user, bool cullBackface, int clipX0, int clipY0, int clipX1,
+              int clipY1, RasterDebugInfo* debug = nullptr);
+
 void depthTriangle(float* depth, int w, int h, const ScreenVertex& a, const ScreenVertex& b,
                    const ScreenVertex& c, bool cullBackface);
 }  // namespace raster
