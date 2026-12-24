@@ -176,6 +176,38 @@ void Scene::build() {
     textures.push_back(floor);  // 1
     textures.push_back(stone);  // 2
 
+// 补充：加载三件展品的纹理。
+// 如果 assets 文件夹中暂时没有真实贴图，
+// loadTextureOr 会使用后面的程序化纹理兜底，保证程序仍能运行。
+// ============================================================
+    Texture vaseTex, potTex, bronzeTex;
+
+    loadTextureOr("assets/vase.ppm", vaseTex, [] {
+        return makeStoneTexture();
+    });
+
+    loadTextureOr("assets/pot.ppm", potTex, [] {
+        return makeCheckerTexture(128);
+    });
+
+    loadTextureOr("assets/censer.ppm", bronzeTex, [] {
+        return makeStoneTexture();
+    });
+
+    // 纹理编号：
+    // 0：接影墙
+    // 1：地面
+    // 2：石材
+    // 3：青瓷瓶
+    // 4：陶壶
+    // 5：铜香炉
+    textures.push_back(vaseTex);    // 3
+    textures.push_back(potTex);     // 4
+    textures.push_back(bronzeTex);  // 5
+
+// ============================================================
+
+
     meshStore.clear();
     objects.clear();
     Mesh* vase = addMesh(loadMeshOr("assets/vase.obj", &makeVaseMesh));
@@ -645,6 +677,125 @@ void App::compose() {
         }
 }
 
+// 补充：把采样日志写入 CSV 文件
+// ============================================================
+void App::writeLogFile(const PixelLog& log) {
+    // 日志文件只打开一次。
+    // static 变量会在程序运行期间一直保留，
+    // 所以第二次按 B 时可以继续往同一个文件里追加内容。
+    static std::ofstream out;
+    static bool opened = false;
+
+    if (!opened) {
+        // 创建 logs 文件夹。
+        // 如果文件夹已经存在，Windows 会返回“已存在”，但不会影响程序。
+        CreateDirectoryA("logs", nullptr);
+
+        // 获取当前系统时间，用时间作为日志文件名，避免多次运行覆盖。
+        SYSTEMTIME st;
+        GetLocalTime(&st);
+
+        char name[256];
+        sprintf_s(
+            name,
+            sizeof(name),
+            "logs/experiment_%04d%02d%02d_%02d%02d%02d.log",
+            st.wYear, st.wMonth, st.wDay,
+            st.wHour, st.wMinute, st.wSecond
+        );
+
+        // 以追加模式打开文件。
+        out.open(name, std::ios::app);
+        opened = true;
+
+        // 第一次创建文件时写入 CSV 表头。
+        if (out.is_open()) {
+            out << "exp,obj,screenX,screenY,cameraDepth,texU,texV,"
+                   "lightDepth,shadowDepth,bias,judgement\n";
+        }
+    }
+
+    if (!out.is_open()) return;
+
+    // 把 PixelLog 中的字段按逗号分隔写入一行。
+    // 最后一个字段根据遮挡、阴影状态转换成文字，方便后续用 Excel 打开。
+    const char* judgement = "lit";
+    if (log.occluded) judgement = "occluded";
+    else if (log.shadowed) judgement = "shadowed";
+
+    out << expMode << ","
+        << log.obj << ","
+        << log.screenX << ","
+        << log.screenY << ","
+        << log.cameraDepth << ","
+        << log.texU << ","
+        << log.texV << ","
+        << log.lightDepth << ","
+        << log.shadowDepth << ","
+        << log.bias << ","
+        << judgement << "\n";
+
+    // 立即把缓冲区内容写入文件，防止程序异常退出时日志丢失。
+    out.flush();
+}
+// ============================================================
+
+
+// 补充：保存当前场景参数
+// 后续可以根据这个文本文件恢复相机、光源、挡光板和渲染设置。
+// ============================================================
+void App::saveSceneState() {
+    // 确保 logs 文件夹存在。
+    CreateDirectoryA("logs", nullptr);
+
+    std::ofstream f("logs/scene_state.txt");
+    if (!f.is_open()) {
+        printf("[save] 无法创建 logs/scene_state.txt\n");
+        return;
+    }
+
+    const SceneState& st = scene.state;
+
+    // 保存相机和路线进度。
+    f << "expMode=" << expMode << "\n";
+    f << "routeT=" << st.routeT << "\n";
+    f << "paused=" << (st.paused ? 1 : 0) << "\n";
+    f << "yaw=" << st.yaw << "\n";
+    f << "pitch=" << st.pitch << "\n";
+    f << "eye=" << st.cam.eye.x << "," << st.cam.eye.y << "," << st.cam.eye.z << "\n";
+    f << "look=" << st.cam.look.x << "," << st.cam.look.y << "," << st.cam.look.z << "\n";
+    f << "fovDeg=" << st.cam.fovDeg << "\n";
+
+    // 保存光源参数。
+    f << "lightPos=" << st.light.pos.x << ","
+      << st.light.pos.y << ","
+      << st.light.pos.z << "\n";
+    f << "lightColor=" << st.light.color.x << ","
+      << st.light.color.y << ","
+      << st.light.color.z << "\n";
+    f << "lightIntensity=" << st.light.intensity << "\n";
+
+    // 保存挡光板参数。
+    f << "blocker=" << st.blockerX << ","
+      << st.blockerY << ","
+      << st.blockerZ << "\n";
+    f << "blockerSize=" << st.blockerW << "," << st.blockerH << "\n";
+
+    // 保存阴影和渲染设置。
+    f << "shadowBias=" << st.shadowBias << "\n";
+    f << "shadingMode=" << st.shadingMode << "\n";
+    f << "indirect=" << (st.indirect ? 1 : 0) << "\n";
+    f << "seed=" << st.seed << "\n";
+    f << "showNavMap=" << (st.showNavMap ? 1 : 0) << "\n";
+    f << "showDepthMap=" << (st.showDepthMap ? 1 : 0) << "\n";
+    f << "showRaytrace=" << (st.showRaytrace ? 1 : 0) << "\n";
+
+    f.close();
+    printf("[save] 场景状态已保存到 logs/scene_state.txt\n");
+}
+// ============================================================
+
+
 // 统一日志：7 个核心物体各打印一行
 void App::logSamples() {
     const char* names[7] = {"wall", "floor", "pedestal", "vase", "pot", "censer", "blocker"};
@@ -652,7 +803,14 @@ void App::logSamples() {
         int id = scene.findObject(n);
         if (id < 0) continue;
         PixelLog log;
-        if (renderer.sampleLog(id, log)) Renderer::printLog(log);
+        if (renderer.sampleLog(id, log)){
+            Renderer::printLog(log);
+
+// 补充
+// ============================================================
+            // 同时写入 logs 目录下的 CSV 文件。
+            writeLogFile(log);
+// ============================================================
     }
 }
 
@@ -771,6 +929,16 @@ void App::handleInput(float dt) {
     if (pressed('B')) logRequested = true;
     if (pressed(VK_SPACE)) scene.state.paused = !scene.state.paused;
     if (pressed('R')) scene.resetTour();
+
+// 补充：`Ctrl+S` 保存场景的按键处理
+// ============================================================
+    // S 键目前可能已经用于移动光源，所以这里使用 Ctrl+S。
+    // GetAsyncKeyState 用来判断 Ctrl 是否被按住。
+    if (pressed('S') && (GetAsyncKeyState(VK_CONTROL) & 0x8000)) {
+        saveSceneState();
+    }
+// ============================================================
+
     if (pressed('P')) {
         if (scene.state.showRaytrace)
             scene.state.showRaytrace = false;
@@ -824,6 +992,10 @@ void App::handleInput(float dt) {
 int runShot(const std::string& path, bool ray, bool depth, int shading, float blockerX, bool indirect,
             bool logs, float routeT) {
     App app;
+//补充
+// ============================================================
+    app.expMode = g_expMode;
+// ============================================================
     app.init();
     app.scene.state.shadingMode = shading;
     app.scene.state.indirect = indirect;
@@ -862,6 +1034,21 @@ int runMain(int argc, char** argv) {
         else if (a == "--blocker" && i + 1 < argc) blockerX = (float)atof(argv[++i]);
         else if (a == "--route" && i + 1 < argc) routeT = (float)atof(argv[++i]);
         else if (a == "--shading" && i + 1 < argc) shading = atoi(argv[++i]);
+// 补充：`--exp 1/2/3` 命令行参数
+// ============================================================
+        else if (a == "--exp" && i + 1 < argc) {
+            // 记录当前实验编号：
+            // 1：几何、纹理与基础光照对照
+            // 2：挡光板移动与阴影变化
+            // 3：间接光、光追或参数对照
+            //
+            // 这里先保存到 App 中，后续日志会自动带上 exp 字段。
+            // 因为 runShot() 暂时没有接收 expMode，
+            // 所以命令行截图模式下先记录到全局变量。
+            g_expMode = atoi(argv[++i]);
+        }
+// ============================================================
+
     }
     if (!shot.empty()) return runShot(shot, ray, depth, shading, blockerX, indirect, logs, routeT);
 
