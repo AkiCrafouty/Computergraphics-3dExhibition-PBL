@@ -487,9 +487,20 @@ bool Renderer::sampleLog(int objIndex, PixelLog& out) const {
         out.shadowDepth = -1.0f;
         out.shadowed = false;
     }
+   
+    // 检查最终深度缓冲，判断目标像素是否被其他物体遮挡
+    if (debug.x < 0 || debug.y < 0 ||
+        debug.x >= fb.width || debug.y >= fb.height ||
+        fb.depth.size() != (size_t)fb.width * fb.height) {
+        return false;
+    }
+    
+    size_t pixelIndex =
+        (size_t)debug.y * fb.width + debug.x;
+    
+    out.occluded =
+        fb.depth[pixelIndex] < debug.depth - 1e-4f;
 
-    // 如果物体覆盖目标像素，但没有通过深度测试，说明它被其他物体遮挡
-    out.occluded = !debug.depthPassed;
 
     return true;
 }
