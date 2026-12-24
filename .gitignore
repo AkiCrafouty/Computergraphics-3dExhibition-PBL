@@ -1,0 +1,12 @@
+# 编译中间产物（不要把 .obj / .exe 提交进仓库）
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exp
+*.exe
+
+# Visual Studio 本地状态
+.vs/
+*.user
+*.suo
