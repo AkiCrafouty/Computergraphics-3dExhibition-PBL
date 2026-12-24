@@ -421,34 +421,77 @@ bool Renderer::projectPoint(const Vec3& world, float& sx, float& sy, float& dept
 }
 
 bool Renderer::sampleLog(int objIndex, PixelLog& out) const {
-    if (!sceneObjects || objIndex < 0 || objIndex >= (int)sceneObjects->size()) return false;
-    const RenderObject& o = (*sceneObjects)[objIndex];
-    if (!o.mesh) return false;
-    Vec3 w = o.model.point((o.mesh->bbMin + o.mesh->bbMax) * 0.5f);
-    float sx, sy, d;
-    bool ok = projectPoint(w, sx, sy, d);
+    if (!sceneObjects ||
+        objIndex < 0 ||
+        objIndex >= (int)sceneObjects->size()) {
+        return false;
+    }
+
+    if (objIndex >= (int)rasterDebugByObject.size()) {
+        return false;
+    }
+
+    const RenderObject& obj = (*sceneObjects)[objIndex];
+    const RasterDebugInfo& debug = rasterDebugByObject[objIndex];
+
+    if (!obj.mesh || debug.targetX < 0 || debug.targetY < 0) {
+        return false;
+    }
+
+    if (!debug.covered || !debug.hasWorld) {
+        return false;
+    }
+
     out = PixelLog();
-    out.obj = o.name;
-    out.screenX = (int)sx;
-    out.screenY = (int)sy;
-    out.cameraDepth = d;
-    out.texU = 0.5f;
-    out.texV = 0.5f;
+
+    out.obj = obj.name;
+    out.screenX = debug.x;
+    out.screenY = debug.y;
+
+    // 相机空间正深度：相机朝向 -Z，因此取 -view-space Z
+    Vec4 cameraPos = camera.view.mul(Vec4(debug.world, 1.0f));
+    out.cameraDepth = -cameraPos.z;
+
+    // 读取光栅化阶段透视校正后的 UV
+    out.texU = debug.u;
+    out.texV = debug.v;
+
+    // 读取实际纹理采样颜色
+    out.texSampleRGB = sampleTexture(
+        obj.material.texId,
+        Vec2(debug.u, debug.v)
+    );
+
+    // 世界空间光源距离
+    out.lightDistance = length(debug.world - light.pos);
+
+    // 阴影偏置
     out.bias = params.shadowBias;
-    float u, v, ld;
-    if (shadow.project(w, u, v, ld)) {
-        out.lightDepth = ld;
-        out.shadowDepth = shadow.sampleDepth((int)u, (int)v);
-        out.shadowed = (ld - params.shadowBias > out.shadowDepth);
+
+    // 阴影图深度比较
+    float u = 0.0f;
+    float v = 0.0f;
+    float lightDepth = 0.0f;
+
+    if (shadow.project(debug.world, u, v, lightDepth)) {
+        out.lightDepth = lightDepth;
+        out.shadowDepth = shadow.sampleDepth(
+            (int)u,
+            (int)v
+        );
+
+        out.shadowed =
+            (lightDepth - params.shadowBias > out.shadowDepth);
     } else {
         out.lightDepth = -1.0f;
         out.shadowDepth = -1.0f;
+        out.shadowed = false;
     }
-    if (ok && sx >= 0 && sy >= 0 && sx < fb.width && sy < fb.height) {
-        float sceneDepth = fb.depth[(size_t)out.screenY * fb.width + out.screenX];
-        out.occluded = sceneDepth < d - 1e-4f;
-    }
-    return ok;
+
+    // 如果物体覆盖目标像素，但没有通过深度测试，说明它被其他物体遮挡
+    out.occluded = !debug.depthPassed;
+
+    return true;
 }
 
 // ---------------------------------------------------------------------------
